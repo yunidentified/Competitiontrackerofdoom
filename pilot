@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Competition Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+/* VOICE: exam-hall gallows humour, but the data is serious.
+   IDEA: the wall clock at the back of an exam hall + a stack of entry forms.
+   PICTURE: the Doom Clock band, then a kanban of entry cards.
+   COLOUR/TYPE: white paper, ink, Google Calendar's own event colours as stage codes; Archivo + Inter + JetBrains Mono.
+   LAYOUT: header, doom band, clash strip, tabs (Pipeline / Upcoming / Resume). */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f6f6f2,#111114);--card:light-dark(#ffffff,#1b1b20);--ink:light-dark(#17171b,#ececf0);
+ --mute:light-dark(#5f5f69,#a3a3ad);--line:light-dark(#deded7,#2d2d35);--col:light-dark(#ecece6,#16161a);
+ --accent:light-dark(#3f51b5,#9aa8ff);--bad:light-dark(#c62828,#ff6b6b);--warn:light-dark(#b45309,#fbbf24);--ok:light-dark(#0b8043,#4ade80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;margin:0;line-height:1.1;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;min-height:42px;cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.danger{color:var(--bad);border-color:currentColor}.btn.small{min-height:34px;padding:4px 10px;font-size:13px}
+.btn[disabled]{opacity:.5;cursor:wait}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:42px;font-size:16px;width:100%}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--ink)}
+label.f{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px max(4vw,16px)}
+header.top h1{font-size:clamp(24px,3vw,32px);font-weight:800}
+.sync{font-size:13px;color:var(--mute)}.sync b{color:var(--ink)}
+.hello{font-size:17px;font-weight:500;margin:4px 0 2px;max-width:70ch}.hello b{font-weight:700}
+.hello.warn b,.hello.panic{color:var(--warn)}.hello.panic{font-weight:700}
+.hello.doomed{color:var(--bad);font-weight:800;text-transform:uppercase;font-family:"Comic Sans MS","Comic Neue","Chalkboard SE",cursive}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<header class="top">
+ <div><h1>Competition Tracker</h1><p class="hello" id="hello" aria-live="polite"></p><div class="sync" id="syncStatus">Not connected to Google Calendar</div></div>
+ <div class="acts">
+  <button class="btn" data-act="settings">Settings</button>
+  <button class="btn" data-act="clashes">Check clashes</button>
+  <button class="btn" data-act="sync" id="syncBtn">Sync</button>
+  <button class="btn pri" data-act="add">+ Competition</button>
+ </div>
+</header>
+
+<style>
+.doom{--dbg:light-dark(#e6f4ec,#10251a);--dink:var(--ink);background:var(--dbg);color:var(--dink);padding:clamp(20px,3vw,36px) max(4vw,16px);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 24px;align-items:end;border-block:1px solid var(--line)}
+.doom .lbl{font-weight:700;font-size:14px;opacity:.8}
+.doom .what{font-family:Archivo,sans-serif;font-size:clamp(20px,2.6vw,30px);font-weight:800;line-height:1.15}
+.doom .cap{font-size:15px;opacity:.85;max-width:60ch}
+.doom .clock{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:clamp(40px,7vw,84px);line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap;grid-row:1/4;grid-column:2;align-self:center}
+.doom .clock small{font-size:.35em;opacity:.7;margin-left:.15em}
+.doom .od{grid-column:1/-1;font-weight:700;color:var(--bad)}
+.doom.mild{--dbg:light-dark(#fff7d6,#2a230c)}.doom.warn{--dbg:light-dark(#ffe6cf,#2e1a0b)}
+.doom.panic{--dbg:light-dark(#ffd3cf,#3a1212)}
+.doom.doomed{--dbg:#c62828;--dink:#fff;font-family:"Comic Sans MS","Comic Neue","Chalkboard SE",cursive}
+.doom.doomed .what,.doom.doomed .clock{font-family:"Comic Sans MS","Comic Neue","Chalkboard SE",cursive}
+.doom.doomed .clock{animation:shake .5s infinite}
+@keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-2px,1px) rotate(-1deg)}75%{transform:translate(2px,-1px) rotate(1deg)}}
+@media(max-width:640px){.doom{grid-template-columns:1fr}.doom .clock{grid-row:auto;grid-column:1}}
+</style>
+<section class="doom" id="doom" aria-live="polite">
+ <div class="lbl">Doom Clock · next deadline</div>
+ <div class="what" id="dWhat">Loading…</div>
+ <div class="cap" id="dCap"></div>
+ <div class="clock" id="dClock">--</div>
+ <div class="od" id="dOver" hidden></div>
+</section>
+
+<style>
+.clashes{padding:12px max(4vw,16px);display:grid;gap:6px}
+.clashes:empty{display:none}
+.cl{display:flex;gap:10px;align-items:baseline;font-size:14px;padding:8px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--warn)}
+.cl.bad{border-left-color:var(--bad)}.cl .d{font-family:"JetBrains Mono",monospace;font-size:13px;white-space:nowrap;color:var(--mute)}
+.cl.note{border-left-color:var(--line);color:var(--mute)}
+</style>
+<section class="clashes" id="clashes"></section>
+
+<style>
+nav.tabs{display:flex;gap:4px;padding:8px max(4vw,16px) 0;border-bottom:1px solid var(--line);overflow-x:auto}
+nav.tabs button{border:0;background:none;padding:10px 14px;min-height:44px;font-weight:600;color:var(--mute);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+nav.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+main{padding:16px max(4vw,16px) 60px}
+.sampleNote{font-size:13px;color:var(--mute);margin:0 0 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,1fr);gap:12px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.col{background:var(--col);border-radius:12px;padding:10px;scroll-snap-align:start;min-height:240px;display:flex;flex-direction:column;gap:8px}
+.col.over{outline:2px dashed var(--accent)}
+.col header{display:flex;justify-content:space-between;align-items:baseline}
+.col h3{font-size:16px}.col .n{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--mute)}
+.col .sub{margin:-6px 0 0;font-size:12px;color:var(--mute)}
+.cards{display:grid;gap:8px;align-content:start;flex:1}
+.empty{font-size:13px;color:var(--mute);margin:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:grab;display:grid;gap:6px;box-shadow:0 1px 0 var(--line)}
+.card:hover{border-color:var(--ink)}
+.ct{font-weight:700;line-height:1.25}.rd{font-weight:500;color:var(--mute);font-size:13px}
+.meta{font-size:12px;color:var(--mute)}
+.next{font-size:13px;display:flex;gap:6px;align-items:center}.next i{width:10px;height:10px;border-radius:3px;background:var(--c);flex:none}
+.next.hot{color:var(--bad);font-weight:600}
+.award{font-size:13px;font-weight:700;color:var(--ok)}
+.prog{height:5px;background:var(--col);border-radius:3px;overflow:hidden}.prog span{display:block;height:100%;background:var(--ink)}
+.pt{font-size:12px;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--mute);margin-top:14px}
+.legend span{display:inline-flex;gap:6px;align-items:center}.legend i{width:10px;height:10px;border-radius:3px;background:var(--c)}
+</style>
+<nav class="tabs" role="tablist">
+ <button role="tab" data-tab="pipeline" aria-selected="true">Pipeline</button>
+ <button role="tab" data-tab="upcoming" aria-selected="false">Upcoming dates</button>
+ <button role="tab" data-tab="resume" aria-selected="false">Resume export</button>
+</nav>
+<main>
+ <div id="sampleNote" class="sampleNote" hidden>These are sample competitions with made-up dates, here so you can see how it works. <button class="btn small" data-act="clearSamples">Clear samples</button></div>
+ <section id="tab-pipeline">
+  <div class="board" id="board"></div>
+  <div class="legend" id="legend"></div>
+ </section>
+
+<style>
+.up{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-width:860px}
+.up li{display:grid;grid-template-columns:88px minmax(0,1fr) auto auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c);border-radius:10px;padding:10px 12px}
+.up .when b{display:block;font-family:"JetBrains Mono",monospace;font-size:15px}.up .when span{font-size:12px;color:var(--mute);white-space:nowrap}
+.up .what{font-weight:700}.up .who{font-size:13px;color:var(--mute);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line)}
+.up .rel{font-size:13px;white-space:nowrap;color:var(--mute)}.up .rel.hot{color:var(--bad);font-weight:700}
+.up label{display:flex;gap:6px;align-items:center;font-size:13px}
+.up li.done{opacity:.55}.up li.done .what{text-decoration:line-through}
+@media(max-width:600px){.up li{grid-template-columns:72px minmax(0,1fr)}.up .rel,.up label{grid-column:2}}
+</style>
+ <section id="tab-upcoming" hidden><ul class="up" id="upList"></ul></section>
+
+<style>
+.res{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;max-width:1100px}
+.res .opts{display:grid;gap:12px;align-content:start}
+.res .row{display:flex;gap:8px;align-items:center;font-size:14px}
+.res textarea{min-height:360px;font-family:"JetBrains Mono",monospace;font-size:13px;line-height:1.6;resize:vertical}
+.res .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+@media(max-width:700px){.res{grid-template-columns:1fr}}
+</style>
+ <section id="tab-resume" hidden>
+  <div class="res">
+   <div class="opts">
+    <label class="f">Format<select id="rFmt"><option value="text">Plain text</option><option value="md">Markdown</option><option value="csv">CSV (spreadsheet)</option></select></label>
+    <label class="f">Group by<select id="rGroup"><option value="year">Year</option><option value="subject">Subject</option><option value="none">Nothing (newest first)</option></select></label>
+    <label class="row"><input type="checkbox" id="rPart"> Include participation with no award</label>
+    <label class="row"><input type="checkbox" id="rScore" checked> Include scores</label>
+    <label class="row"><input type="checkbox" id="rOrg" checked> Include organizer</label>
+    <p class="pt">Pulls from every competition with an award filled in, or, with participation on, every one you've sat.</p>
+   </div>
+   <div><textarea id="rOut" readonly aria-label="Resume output"></textarea>
+    <div class="btns"><button class="btn pri" data-act="copyResume">Copy</button><button class="btn" data-act="dlResume">Download file</button></div></div>
+  </div>
+ </section>
+</main>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:0;width:min(760px,96vw);max-height:92vh}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+.dlg{display:grid;gap:16px;padding:20px;overflow:auto;max-height:92vh}
+.dlg h2{font-size:24px}.dlg h3{font-size:16px;margin-top:4px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:560px){.g2,.g3{grid-template-columns:1fr}}
+.stg{display:grid;gap:6px}
+.stg .r{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 110px 56px;gap:8px;align-items:center}
+.stg .nm{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}.stg .nm i{width:12px;height:12px;border-radius:3px;background:var(--c);flex:none}
+.stg .nm em{font-style:normal;font-size:11px;color:var(--mute);font-weight:500}
+.stg .dn{display:flex;gap:4px;align-items:center;font-size:12px}
+@media(max-width:560px){.stg .r{grid-template-columns:1fr 1fr}.stg .nm{grid-column:1/-1}}
+.reqs{display:grid;gap:4px}
+.reqs .q{display:grid;grid-template-columns:24px minmax(0,1fr) 34px;gap:8px;align-items:center}
+.reqs .q input[type=text]{min-height:36px;border-color:transparent;background:transparent;padding:4px 6px}
+.reqs .q input[type=text]:focus{border-color:var(--line);background:var(--card)}
+.reqs .q.done input[type=text]{text-decoration:line-through;color:var(--mute)}
+.x{border:0;background:none;cursor:pointer;color:var(--mute);font-size:20px;min-height:34px}
+.foot{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;position:sticky;bottom:-20px;background:var(--bg);padding:12px 0 4px;border-top:1px solid var(--line)}
+.foot div{display:flex;gap:8px;flex-wrap:wrap}
+.help{font-size:14px;line-height:1.6}.help code{background:var(--col);padding:1px 5px;border-radius:4px;font-size:13px;overflow-wrap:anywhere}
+.help ol{padding-left:20px;margin:6px 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);z-index:99;box-shadow:0 6px 24px rgb(0 0 0/.25)}
+</style>
+<dialog id="edit"><form class="dlg" id="editForm" novalidate>
+ <h2 id="eTitle">Competition</h2>
+ <div class="g2">
+  <label class="f">Name<input id="eName" required placeholder="e.g. Korean Physics Olympiad"></label>
+  <label class="f">Round / stage<input id="eRound" placeholder="Round 1, Regional, Final…"></label>
+  <label class="f">Subject<input id="eSubject" list="subjects" placeholder="Physics"></label>
+  <label class="f">Organizer<input id="eOrg"></label>
+  <label class="f">Website<input id="eUrl" type="url" placeholder="https://"></label>
+  <label class="f">Status<select id="eStatus"></select></label>
+ </div>
+ <datalist id="subjects"><option>Physics</option><option>Math</option><option>Chemistry</option><option>Engineering</option><option>Science fair</option><option>Computer science</option></datalist>
+ <h3>Timeline <span class="pt">(leave time blank for an all-day event)</span></h3>
+ <div class="stg" id="eStages"></div>
+ <h3>Requirements checklist</h3>
+ <div class="reqs" id="eReqs"></div>
+ <div class="g2"><input id="eReqNew" placeholder="Add a requirement and press Enter"><button type="button" class="btn" data-act="addReq">Add</button></div>
+ <div class="g2">
+  <label class="f">Fee<input id="eFee" placeholder="₩30,000"></label>
+  <label class="f">Venue<input id="eVenue"></label>
+ </div>
+ <h3>Result</h3>
+ <div class="g2">
+  <label class="f">Award / placement<input id="eAward" placeholder="Gold medal, Honorable mention, Top 5%…"></label>
+  <label class="f">Score<input id="eScore" placeholder="87/100"></label>
+ </div>
+ <label class="f">Notes (post-mortem goes here)<textarea id="eNotes" rows="3"></textarea></label>
+ <div class="foot">
+  <div><button type="button" class="btn danger" data-act="delete" id="eDel">Delete</button><button type="button" class="btn" data-act="nextRound" id="eNext">+ Next round</button></div>
+  <div><button type="button" class="btn" data-act="closeEdit">Cancel</button><button type="submit" class="btn pri">Save</button></div>
+ </div>
+</form></dialog>
+
+<dialog id="settings"><form class="dlg" id="setForm" novalidate>
+ <h2>Settings</h2>
+ <label class="f">Google OAuth Client ID<input id="sClient" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off"></label>
+ <div class="g3">
+  <label class="f">Calendar name<input id="sCal"></label>
+  <label class="f">Time zone<input id="sTz"></label>
+  <label class="f">Reminder type<select id="sMethod"><option value="popup">Notification</option><option value="email">Email</option></select></label>
+ </div>
+ <details class="help"><summary><b>How to get a Client ID (about 10 minutes, once)</b></summary>
+  <ol>
+   <li>Go to <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, create a project, then open <b>APIs &amp; Services → Library</b> and enable <b>Google Calendar API</b> and <b>Google Drive API</b>.</li>
+   <li>Open <b>Google Auth Platform</b> (the OAuth consent screen). Choose <b>External</b>, leave it in <b>Testing</b>, and add your own Gmail under <b>Test users</b>.</li>
+   <li>Under <b>Data access</b>, add these scopes:<br><code>…/auth/calendar.app.created</code><br><code>…/auth/calendar.events.readonly</code><br><code>…/auth/calendar.calendarlist.readonly</code><br><code>…/auth/drive.appdata</code><br><code>…/auth/userinfo.profile</code> (just your name, for the greeting)</li>
+   <li><b>Clients → Create client → Web application.</b> Under <b>Authorized JavaScript origins</b> add <code>http://localhost:8000</code> (and later your GitHub Pages address if you host it).</li>
+   <li>Copy the Client ID here. Serve this file with <code>python3 -m http.server 8000</code> in its folder and open <code>http://localhost:8000/competition-tracker.html</code>. Opening the file directly (<code>file://</code>) won't work with Google sign-in.</li>
+  </ol>
+  <p>The app only writes to the calendar it creates and to its own hidden app-data file in your Drive (it can't see any of your other Drive files). It reads your other calendars only to look for clashes. Nothing goes anywhere except Google.</p>
+ </details>
+ <h3>Where your data lives</h3>
+ <p class="pt">Once you're signed in, the main copy is a private file in your Google Drive's app-data folder, so any browser you sign into gets the same tracker. This browser keeps an offline copy. Export JSON gives you a backup you control.</p>
+ <div class="acts"><button type="button" class="btn" data-act="export">Export JSON</button><label class="btn">Import JSON<input type="file" id="sImport" accept="application/json" hidden></label><button type="button" class="btn" data-act="signout">Disconnect Google</button></div>
+ <div class="foot"><div></div><div><button type="button" class="btn" data-act="closeSettings">Cancel</button><button type="submit" class="btn pri">Save settings</button></div></div>
+</form></dialog>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+{
+const KEY='ctracker.v1';
+// Google Calendar colorIds: 1 Lavender 4 Flamingo 6 Tangerine 9 Blueberry 10 Basil 11 Tomato
+// rem = [daysBefore, hourOfDay] reminders, converted to "minutes before start" per event
+const STAGES=[
+ {k:'reg_open', l:'Registration opens', tag:'REG OPENS', color:'1', hex:'#7986cb',dur:30, def:'09:00',doom:false,rem:[[1,20],[0,9]]},
+ {k:'reg_close',l:'Registration closes',tag:'REG CLOSES',color:'11',hex:'#d50000',dur:30, def:'23:59',doom:true, rem:[[14,9],[3,9],[1,20],[0,9]]},
+ {k:'fee',      l:'Fee due',            tag:'FEE DUE',   color:'6', hex:'#f4511e',dur:30, def:'23:59',doom:true, rem:[[7,9],[2,9],[1,20],[0,9]]},
+ {k:'paperwork',l:'Paperwork due',      tag:'PAPERWORK', color:'4', hex:'#e67c73',dur:30, def:'23:59',doom:true, rem:[[7,9],[2,9],[1,20],[0,9]]},
+ {k:'exam',     l:'Competition day',    tag:'EXAM',      color:'9', hex:'#3f51b5',dur:180,def:'09:00',doom:true, rem:[[7,9],[1,21],[0,6]]},
+ {k:'results',  l:'Results out',        tag:'RESULTS',   color:'10',hex:'#0b8043',dur:30, def:'09:00',doom:false,rem:[[0,9],[1,20]]}];
+const SK=Object.fromEntries(STAGES.map(s=>[s.k,s]));
+const STATUS=[['interested','Interested'],['registered','Registered'],['preparing','Preparing'],['competed','Competed','Awaiting results'],['qualified','Qualified','Next round unlocked'],['finished','Finished']];
+const LIVE=['interested','registered','preparing'];
+const REQS=['Registration form submitted','Fee paid','Teacher / school approval','Parental consent form','Student ID or passport ready','Calculator & materials rules checked','Venue and travel time planned'];
+const SCOPES=['https://www.googleapis.com/auth/calendar.app.created','https://www.googleapis.com/auth/calendar.events.readonly','https://www.googleapis.com/auth/calendar.calendarlist.readonly','https://www.googleapis.com/auth/drive.appdata','https://www.googleapis.com/auth/userinfo.profile'].join(' ');
+const API='https://www.googleapis.com/calendar/v3',DRIVE='https://www.googleapis.com/drive/v3',UPLOAD='https://www.googleapis.com/upload/drive/v3',DFILE='competition-tracker.json';
+const CRUNCH=/\b(exam|test|quiz|ap|sat|act|deadline|due|olympiad|contest|competition|midterm|final|submission)\b/i;
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
+const pad=n=>String(n).padStart(2,'0');
+const todayStr=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const ymd=s=>s.split('-').map(Number);
+const addDays=(s,n)=>{const[y,m,d]=ymd(s);return new Date(Date.UTC(y,m-1,d+n)).toISOString().slice(0,10)};
+const addMin=(date,time,mins)=>{const[y,m,d]=ymd(date);const[h,mi]=time.split(':').map(Number);return new Date(Date.UTC(y,m-1,d,h,mi+mins)).toISOString().slice(0,19)};
+const dayDiff=(a,b)=>{const[y1,m1,d1]=ymd(a),[y2,m2,d2]=ymd(b);return Math.round((Date.UTC(y2,m2-1,d2)-Date.UTC(y1,m1-1,d1))/864e5)};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const fmtD=s=>{const[y,m,d]=ymd(s);return `${MON[m-1]} ${d}`};
+const instant=(st,k)=>{if(!st.date)return null;const[y,m,d]=ymd(st.date);const[h,mi]=(st.time||SK[k].def).split(':').map(Number);return new Date(y,m-1,d,h,mi)};
+function fmtRel(t){const n=dayDiff(todayStr(),(()=>{const d=new Date(t);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`})());
+ if(n===0){const h=(t-Date.now())/36e5;return h<0?'earlier today':h<1?'within the hour':`today, ${Math.round(h)}h left`}
+ if(n===1)return 'tomorrow';if(n===-1)return 'yesterday';return n>0?`in ${n} days`:`${-n} days ago`}
+
+/* ---------- state ---------- */
+const defaults=()=>({clientId:'',calName:'Competitions',calendarId:'',tz:Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Seoul',method:'popup',lastSync:0,driveFileId:'',driveAt:0,userName:''});
+function fixComp(c){c.updated=c.updated||c.created||0;c.stages=c.stages||{};for(const k in c.stages)if(!SK[k])delete c.stages[k]; // drops retired stages (e.g. old prep checkpoints); their calendar events get removed on next sync
+for(const s of STAGES)c.stages[s.k]={date:'',time:'',done:false,eventId:null,synced:null,hash:null,...(c.stages[s.k]||{})};
+ c.reqs=c.reqs||REQS.map(t=>({t,done:false}));c.status=c.status||'interested';return c}
+const newComp=(p={})=>fixComp({id:uid(),name:'',round:'',subject:'',organizer:'',url:'',status:'interested',award:'',score:'',fee:'',venue:'',notes:'',created:Date.now(),...p});
+function seed(){const t=todayStr();const mk=(p,st)=>{const c=newComp({...p,sample:true});for(const[k,v]of Object.entries(st))Object.assign(c.stages[k],typeof v==='string'?{date:v}:v);return c};
+ const a=mk({name:'Sample Physics Olympiad',round:'Round 1',subject:'Physics',organizer:'Sample Physical Society',status:'registered',fee:'₩30,000'},
+  {reg_close:{date:addDays(t,2),time:'18:00'},fee:addDays(t,4),exam:{date:addDays(t,18),time:'09:00'},results:addDays(t,40)});
+ a.reqs[0].done=a.reqs[4].done=true;
+ const b=mk({name:'Sample Math Contest',subject:'Math',organizer:'Sample Math League',status:'interested'},{reg_open:addDays(t,5),reg_close:addDays(t,25),exam:{date:addDays(t,18),time:'14:00'}});
+ const c=mk({name:'Sample Chemistry Challenge',round:'National final',subject:'Chemistry',organizer:'Sample Chemical Society',status:'finished',award:'Silver medal',score:'71/100'},{exam:addDays(t,-60),results:addDays(t,-30)});
+ c.reqs.forEach(r=>r.done=true);
+ return{settings:defaults(),comps:[a,b,c],tomb:{},ext:null}}
+// tomb = {competitionId: deletedAt}; kept so a deletion on one device wins over an older copy on another
+function normalize(j){j.settings={...defaults(),...j.settings};j.tomb=j.tomb||{};(j.deleted||[]).forEach(id=>j.tomb[id]=j.tomb[id]||Date.now());delete j.deleted;j.comps.forEach(fixComp);return j}
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY));if(j&&Array.isArray(j.comps))return normalize(j)}catch(e){}return seed()}
+let S=load();
+const touch=c=>{c.updated=Date.now()};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save in this browser: '+e.message)}};
+const byId=id=>S.comps.find(c=>c.id===id);
+
+let toastT;function toast(m,ms=4200){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,ms)}
+
+/* ---------- Doom Clock ---------- */
+let doomT=null;
+function doomTarget(){const now=Date.now();let best=null,over=[];
+ for(const c of S.comps){if(c.status==='finished')continue;for(const s of STAGES){if(!s.doom)continue;const st=c.stages[s.k];if(st.done||!st.date)continue;
+  const t=instant(st,s.k).getTime();if(t<now){if(s.k!=='exam'&&LIVE.includes(c.status))over.push(`${c.name}: ${s.l.toLowerCase()}`);continue}
+  if(!best||t<best.t)best={t,c,s}}}
+ return{best,over}}
+const LEVELS=[[336,'calm','Over two weeks out. Plenty of time, which is exactly what you said last time.'],[168,'mild','One to two weeks. The procrastination window is technically still open.'],
+ [72,'warn','Under a week. This is now a personality test.'],[24,'panic','Days, not weeks. Do the thing.'],[0,'doomed','Under 24 hours. The font is the least of your problems.']];
+function renderDoom(){const{best,over}=doomTarget();doomT=best;const el=$('#doom');
+ $('#dOver').hidden=!over.length;$('#dOver').textContent=over.length?`${over.length} deadline${over.length>1?'s':''} already passed and not ticked off: ${over.join('; ')}. Tick them in the competition, or face it.`:'';
+ if(!best){el.className='doom';$('#dWhat').textContent='No deadlines on the board.';$('#dCap').textContent='Suspicious. Either you are very organised or you have not entered anything yet.';$('#dClock').textContent='∞';return}
+ const h=(best.t-Date.now())/36e5;const lv=LEVELS.find(l=>h>l[0])||LEVELS[4];el.className='doom '+lv[1];
+ $('#dWhat').textContent=`${best.s.l} · ${best.c.name}${best.c.round?' ('+best.c.round+')':''}`;$('#dCap').textContent=lv[2];tick()}
+
+/* ---------- Welcome line (urgency scales with the Doom Clock) ---------- */
+function renderHello(){const el=$('#hello'),{best,over}=doomTarget(),raw=S.settings.userName;
+ const n=`<b>${esc(raw||'mysterious competitor')}</b>`;
+ if(over.length){el.className='hello panic';el.innerHTML=`Welcome, ${n}. You have ${over.length} overdue deadline${over.length>1?'s':''}. We need to talk.`;return}
+ if(!best){el.className='hello';el.innerHTML=`Welcome, ${n}! Nothing is due. Enjoy it, or go find a competition to panic about.`;return}
+ const h=(best.t-Date.now())/36e5,lv=(LEVELS.find(l=>h>l[0])||LEVELS[4])[1],what=`<b>${esc(best.c.name)}</b> (${esc(best.s.l.toLowerCase())})`,rel=esc(fmtRel(best.t));
+ el.className='hello '+lv;
+ el.innerHTML={
+  calm:`Welcome, ${n}! Next up: ${what}, ${rel}. Future you is already a little nervous.`,
+  mild:`Welcome, ${n}. ${what} is ${rel}. Start now and you get to be smug about it later.`,
+  warn:`Welcome, ${n}. ${what} is ${rel}. Close the other tabs.`,
+  panic:`${n}. ${what} is ${rel}. This isn't a greeting, it's an intervention.`,
+  doomed:`${n}. ${what} is ${rel}. Why are you reading this. Go.`}[lv]}
+async function loadProfile(){try{const j=await gfetch('https://www.googleapis.com/oauth2/v3/userinfo');const nm=j.given_name||j.name;
+ if(nm&&nm!==S.settings.userName){S.settings.userName=nm;save()}renderHello()}catch(e){}}
+function tick(){if(!doomT)return;let s=Math.max(0,Math.floor((doomT.t-Date.now())/1000));if(s===0){renderDoom();return}
+ const d=Math.floor(s/86400);s%=86400;const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
+ $('#dClock').innerHTML=(d?`${d}<small>d</small> `:'')+`${pad(h)}:${pad(m)}<small>:${pad(x)}</small>`}
+setInterval(tick,1000);setInterval(()=>{renderDoom();renderHello()},60000);
+
+/* ---------- Pipeline ---------- */
+function nextStage(c){const now=Date.now();let b=null;for(const s of STAGES){const st=c.stages[s.k];if(!st.date||st.done)continue;const t=instant(st,s.k).getTime();if(t>=now&&(!b||t<b.t))b={t,s}}return b}
+function card(c){const n=nextStage(c),rd=c.reqs.filter(r=>r.done).length,tot=c.reqs.length;
+ const unsynced=S.settings.calendarId&&STAGES.some(s=>c.stages[s.k].date&&!c.stages[s.k].eventId);
+ const hot=n&&n.s.doom&&(n.t-Date.now())<72*36e5;
+ return `<article class="card" draggable="true" data-id="${esc(c.id)}" tabindex="0" role="button" aria-label="Edit ${esc(c.name)}">
+ <div class="ct">${esc(c.name||'Untitled')}${c.round?` <span class="rd">${esc(c.round)}</span>`:''}</div>
+ ${c.subject||c.organizer?`<div class="meta">${esc([c.subject,c.organizer].filter(Boolean).join(' · '))}</div>`:''}
+ ${n?`<div class="next${hot?' hot':''}" style="--c:${n.s.hex}"><i></i>${esc(n.s.l)}, ${esc(fmtRel(n.t))}</div>`:''}
+ ${c.award?`<div class="award">${esc(c.award)}</div>`:''}
+ <div class="prog"><span style="width:${tot?rd/tot*100:0}%"></span></div>
+ <div class="pt">${rd}/${tot} requirements${unsynced?' · not in calendar yet':''}</div>
+ ${c.status==='qualified'?`<button class="btn small" data-next="${esc(c.id)}">+ Add next round</button>`:''}</article>`}
+function renderBoard(){$('#board').innerHTML=STATUS.map(([k,l,sub])=>{const cs=S.comps.filter(c=>c.status===k).sort((a,b)=>(nextStage(a)?.t??9e15)-(nextStage(b)?.t??9e15));
+ return `<section class="col" data-status="${k}"><header><h3>${l}</h3><span class="n">${cs.length}</span></header>${sub?`<p class="sub">${sub}</p>`:''}<div class="cards">${cs.map(card).join('')||'<p class="empty">Nothing here.</p>'}</div></section>`}).join('');
+ $('#sampleNote').hidden=!S.comps.some(c=>c.sample)}
+$('#legend').innerHTML=STAGES.map(s=>`<span style="--c:${s.hex}"><i></i>${s.l}</span>`).join('');
+
+/* ---------- Upcoming ---------- */
+function renderUpcoming(){const now=Date.now(),rows=[];
+ for(const c of S.comps)for(const s of STAGES){const st=c.stages[s.k];if(!st.date)continue;const t=instant(st,s.k).getTime();
+  const overdue=t<now&&!st.done&&s.doom&&s.k!=='exam'&&LIVE.includes(c.status);if(t<now-864e5&&!overdue)continue;rows.push({t,c,s,st,overdue})}
+ rows.sort((a,b)=>a.t-b.t);
+ $('#upList').innerHTML=rows.map(r=>{const[y,m,d]=ymd(r.st.date);const dw=DOW[new Date(y,m-1,d).getDay()];
+  return `<li style="--c:${r.s.hex}" class="${r.st.done?'done':''}"><div class="when"><b>${fmtD(r.st.date)}</b><span>${dw}${r.st.time?' · '+r.st.time:''}</span></div>
+  <div><div class="what">${esc(r.s.l)}</div><div class="who" data-open="${esc(r.c.id)}">${esc(r.c.name)}${r.c.round?' · '+esc(r.c.round):''}</div></div>
+  <span class="rel${r.overdue||(r.s.doom&&r.t-now<72*36e5&&!r.st.done)?' hot':''}">${r.overdue?'overdue':esc(fmtRel(r.t))}</span>
+  <label><input type="checkbox" data-done="${esc(r.c.id)}|${r.s.k}" ${r.st.done?'checked':''}> Done</label></li>`}).join('')||'<p class="empty">No upcoming dates. Add some in a competition.</p>'}
+
+/* ---------- Clashes ---------- */
+function clashList(){const out=[],today=todayStr(),items=[];
+ for(const c of S.comps){if(c.status==='finished')continue;for(const s of STAGES){if(!['reg_close','fee','paperwork','exam'].includes(s.k))continue;const st=c.stages[s.k];if(!st.date||st.done||st.date<today)continue;items.push({d:st.date,c,s})}}
+ const day={};items.forEach(i=>(day[i.d]=day[i.d]||[]).push(i));
+ for(const[d,l]of Object.entries(day)){if(new Set(l.map(i=>i.c.id)).size<2)continue;const ex=l.filter(i=>i.s.k==='exam');
+  out.push(ex.length>1?{lvl:'bad',d,msg:`Two competitions on the same day: ${ex.map(i=>i.c.name).join(' and ')}. You cannot be in two exam halls at once (I checked).`}
+   :{lvl:'warn',d,msg:`${l.length} things due on the same day: ${l.map(i=>`${i.c.name} (${i.s.l.toLowerCase()})`).join(', ')}.`})}
+ const exams=items.filter(i=>i.s.k==='exam').sort((a,b)=>a.d<b.d?-1:1);
+ for(let i=1;i<exams.length;i++){const g=dayDiff(exams[i-1].d,exams[i].d);if(g>=1&&g<=2&&exams[i-1].c.id!==exams[i].c.id)out.push({lvl:'warn',d:exams[i-1].d,msg:`Back-to-back: ${exams[i-1].c.name} and ${exams[i].c.name} are ${g} day${g>1?'s':''} apart.`})}
+ if(S.ext){for(const i of items){if(i.s.k!=='exam'&&i.s.k!=='reg_close')continue;for(const e of S.ext.events){
+   if(i.s.k==='exam'&&e.s<=i.d&&i.d<=e.e)out.push({lvl:'bad',d:i.d,msg:`${i.c.name} is on the same day as “${e.t}”${e.time?' at '+e.time:''} (${e.cal}).`});
+   else if(CRUNCH.test(e.t)&&Math.abs(dayDiff(i.d,e.s))<=2&&!(e.s<=i.d&&i.d<=e.e))out.push({lvl:'warn',d:i.d,msg:`Crunch week: ${i.c.name} (${i.s.l.toLowerCase()}) is within 2 days of “${e.t}” on ${fmtD(e.s)}.`})}}}
+ return out.sort((a,b)=>a.d<b.d?-1:1)}
+function renderClashes(){const l=clashList();
+ $('#clashes').innerHTML=l.map(c=>`<div class="cl ${c.lvl}"><span class="d">${fmtD(c.d)}</span><span>${esc(c.msg)}</span></div>`).join('')+
+  (S.ext?`<div class="cl note"><span class="d">info</span><span>Checked against your other Google calendars ${esc(fmtAgo(S.ext.at))}.${l.length?'':' No clashes found. Enjoy it while it lasts.'}</span></div>`:'')}
+const fmtAgo=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} h ago`:`${Math.round(m/1440)} days ago`};
+
+/* ---------- Resume ---------- */
+function renderResume(){const fmt=$('#rFmt').value,grp=$('#rGroup').value,part=$('#rPart').checked,sc=$('#rScore').checked,org=$('#rOrg').checked;
+ const ents=S.comps.filter(c=>c.award||(part&&['competed','qualified','finished'].includes(c.status))).map(c=>{const d=c.stages.exam.date||c.stages.results.date||new Date(c.created).toISOString().slice(0,10);
+  return{c,d,y:d.slice(0,4),award:c.award||(c.status==='qualified'?'Qualified for next round':'Participant')}}).sort((a,b)=>a.d<b.d?1:-1);
+ const when=e=>{const[y,m]=ymd(e.d);return `${MON[m-1]} ${y}`},title=e=>e.c.name+(e.c.round?` (${e.c.round})`:'');
+ let out;
+ if(fmt==='csv'){const q=v=>/[",\n]/.test(v=String(v??''))?`"${v.replace(/"/g,'""')}"`:v;
+  out=['Year,Date,Competition,Round,Organizer,Subject,Award,Score',...ents.map(e=>[e.y,e.d,e.c.name,e.c.round,e.c.organizer,e.c.subject,e.award,e.c.score].map(q).join(','))].join('\n')}
+ else{const groups=new Map();for(const e of ents){const k=grp==='year'?e.y:grp==='subject'?(e.c.subject||'Other'):'';(groups.get(k)||groups.set(k,[]).get(k)).push(e)}
+  const line=e=>{const tail=[org&&e.c.organizer,when(e),sc&&e.c.score&&`Score ${e.c.score}`].filter(Boolean).join(', ');
+   return fmt==='md'?`- **${e.award}**, ${title(e)} (${tail})`:`  • ${e.award}, ${title(e)} (${tail})`};
+  out=[...groups].map(([k,l])=>(k?(fmt==='md'?`### ${k}\n`:`${k}\n`):'')+l.map(line).join('\n')).join('\n\n')}
+ $('#rOut').value=out||'Nothing to export yet. Fill in an award on a competition, or tick “Include participation”.';return out}
+['#rFmt','#rGroup','#rPart','#rScore','#rOrg'].forEach(s=>$(s).addEventListener('change',renderResume));
+
+/* ---------- sync status ---------- */
+function renderSync(){const st=S.settings;let n=0;for(const c of S.comps)for(const s of STAGES){const x=c.stages[s.k];if((x.date&&!x.eventId)||(x.eventId&&!x.date)||(x.date&&x.synced!==x.date+'|'+x.time))n++}
+ const live=token&&Date.now()<tokenExp-6e4;
+ $('#syncStatus').innerHTML=!st.clientId?'Saved in this browser only · add a Google Client ID in Settings to save to your account':
+  !live?`Signed out · <b>press Sync</b> to load your data from your Google account${st.driveAt?` (last saved ${esc(fmtAgo(st.driveAt))})`:''}`:
+  `Signed in · saved to your Google account <b>${esc(fmtAgo(st.driveAt||st.lastSync))}</b>${n?` · <b>${n}</b> date${n>1?'s':''} not in calendar yet`:''}`}
+function renderAll(){renderDoom();renderHello();renderBoard();renderUpcoming();renderClashes();renderResume();renderSync()}
+
+/* ---------- Google auth + API ---------- */
+let token=null,tokenExp=0,tokenClient=null;
+function getToken(){return new Promise((res,rej)=>{if(token&&Date.now()<tokenExp-6e4)return res(token);
+ if(!S.settings.clientId)return rej(new Error('Add your Google OAuth Client ID in Settings first.'));
+ if(location.protocol==='file:')return rej(new Error('Google sign-in needs http://localhost, not a file:// page. See Settings → How to get a Client ID.'));
+ if(!window.google?.accounts?.oauth2)return rej(new Error('Google sign-in script has not loaded. Check your connection and reload.'));
+ if(!tokenClient||tokenClient._cid!==S.settings.clientId){tokenClient=google.accounts.oauth2.initTokenClient({client_id:S.settings.clientId,scope:SCOPES,callback:()=>{}});tokenClient._cid=S.settings.clientId}
+ tokenClient.callback=r=>{if(r.error)return rej(new Error(r.error_description||r.error));
+  if(!google.accounts.oauth2.hasGrantedAllScopes(r,...SCOPES.split(' ')))toast('Some calendar permissions were not granted, so parts of sync may fail.');
+  token=r.access_token;tokenExp=Date.now()+r.expires_in*1000;res(token);loadProfile()};
+ tokenClient.error_callback=e=>rej(new Error(e.type==='popup_closed'?'Sign-in window was closed.':(e.message||e.type)));
+ tokenClient.requestAccessToken({prompt:token?'':'consent'})})}
+async function api(method,path,{body,query}={}){const t=await getToken();const u=new URL(API+path);
+ if(query)for(const[k,v]of Object.entries(query))if(v!=null)u.searchParams.append(k,v);
+ const r=await fetch(u,{method,headers:{Authorization:'Bearer '+t,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+ if(r.status===204)return null;const j=await r.json().catch(()=>({}));
+ if(!r.ok){if(r.status===401){token=null}const e=new Error(j.error?.message||r.statusText);e.status=r.status;throw e}return j}
+const enc=encodeURIComponent;
+
+/* ---------- Google Drive app-data storage (the account copy) ---------- */
+async function gfetch(url,opt={}){const t=await getToken();const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+t,...(opt.headers||{})}});
+ if(r.status===204)return null;const txt=await r.text();let j;try{j=JSON.parse(txt)}catch{j=txt}
+ if(!r.ok){if(r.status===401)token=null;const e=new Error(j?.error?.message||r.statusText);e.status=r.status;throw e}return j}
+function mergeRemote(R){
+ const tomb={...S.tomb};for(const[k,v]of Object.entries(R.tomb||{}))tomb[k]=Math.max(v,tomb[k]||0);
+ const onlySamples=S.comps.every(c=>c.sample); // fresh browser: don't push the demo data into the account
+ const m=new Map((onlySamples?[]:S.comps).map(c=>[c.id,c]));
+ for(const rc of R.comps||[]){fixComp(rc);const lc=m.get(rc.id);if(!lc||rc.updated>lc.updated)m.set(rc.id,rc)}
+ S.comps=[...m.values()].filter(c=>!(tomb[c.id]>=c.updated));S.tomb=tomb;
+ if(!S.settings.calendarId&&R.calendarId)S.settings.calendarId=R.calendarId}
+async function driveLoad(){const q=enc(`name='${DFILE}' and trashed=false`);
+ const r=await gfetch(`${DRIVE}/files?spaces=appDataFolder&q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc`);
+ const f=r.files?.[0];if(!f)return false;S.settings.driveFileId=f.id;
+ const data=await gfetch(`${DRIVE}/files/${enc(f.id)}?alt=media`);if(data&&Array.isArray(data.comps))mergeRemote(data);return true}
+async function driveSave(){const st=S.settings;
+ const body=JSON.stringify({v:1,savedAt:Date.now(),comps:S.comps,tomb:S.tomb,calendarId:st.calendarId});
+ if(st.driveFileId){try{await gfetch(`${UPLOAD}/files/${enc(st.driveFileId)}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});st.driveAt=Date.now();return}
+  catch(e){if(e.status!==404)throw e;st.driveFileId=''}}
+ const b='ct'+uid(),meta=JSON.stringify({name:DFILE,parents:['appDataFolder'],mimeType:'application/json'});
+ const mp=`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+ const r=await gfetch(`${UPLOAD}/files?uploadType=multipart&fields=id`,{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp});
+ st.driveFileId=r.id;st.driveAt=Date.now()}
+
+async function ensureCalendar(){const st=S.settings;let id=st.calendarId;
+ if(id){try{await api('GET',`/calendars/${enc(id)}`);return id}catch(e){if(e.status!==404&&e.status!==403&&e.status!==410)throw e}}
+ const l=await api('GET','/users/me/calendarList',{query:{maxResults:250,minAccessRole:'owner'}});
+ const f=(l.items||[]).find(c=>c.summary===st.calName);
+ const nid=f?f.id:(await api('POST','/calendars',{body:{summary:st.calName,timeZone:st.tz,description:'Managed by Competition Tracker. Edits to dates here sync back to the tracker.'}})).id;
+ if(nid!==id){for(const c of S.comps)for(const s of STAGES)Object.assign(c.stages[s.k],{eventId:null,synced:null,hash:null})}
+ st.calendarId=nid;save();return nid}
+function reminders(st,s){const start=st.time?st.time.split(':').map(Number).reduce((h,m)=>h*60+m):0;
+ const mins=[...new Set(s.rem.map(([d,h])=>d*1440+start-h*60))].filter(m=>m>0&&m<=40320).sort((a,b)=>b-a).slice(0,5);
+ return mins.map(minutes=>({method:S.settings.method,minutes}))}
+function buildEvent(c,s){const st=c.stages[s.k],tz=S.settings.tz;
+ const left=c.reqs.filter(r=>!r.done).map(r=>'☐ '+r.t);
+ const desc=[c.round&&`Round: ${c.round}`,c.organizer&&`Organizer: ${c.organizer}`,c.url&&c.url,c.venue&&`Venue: ${c.venue}`,c.fee&&`Fee: ${c.fee}`,
+  left.length&&`\nStill to do:\n${left.join('\n')}`,c.notes&&`\nNotes:\n${c.notes}`,'\n(Managed by Competition Tracker. Move this event and the tracker follows.)'].filter(Boolean).join('\n');
+ return{summary:`${st.done?'✓ ':''}[${s.tag}] ${c.name}${c.round?' – '+c.round:''}`,description:desc,location:s.k==='exam'?c.venue||undefined:undefined,colorId:s.color,
+  start:st.time?{dateTime:`${st.date}T${st.time}:00`,timeZone:tz}:{date:st.date},
+  end:st.time?{dateTime:addMin(st.date,st.time,s.dur),timeZone:tz}:{date:addDays(st.date,1)},
+  reminders:{useDefault:false,overrides:st.done||c.status==='finished'?[]:reminders(st,s)},
+  extendedProperties:{private:{ctApp:'1',ctComp:c.id,ctStage:s.k,ctName:c.name.slice(0,200)}}}}
+const fromEvent=e=>e.start.date?{date:e.start.date,time:''}:{date:e.start.dateTime.slice(0,10),time:e.start.dateTime.slice(11,16)};
+
+let busy=false;
+async function sync(){if(busy)return;const tp=getToken();busy=true;$('#syncBtn').disabled=true;$('#syncBtn').textContent='Syncing…';
+ const rep={pulled:0,removed:0,created:0,updated:0,deleted:0,imported:0};
+ let loaded=false;
+ try{await tp;await driveLoad();loaded=true;save();renderAll();
+  const cal=await ensureCalendar(),cp=`/calendars/${enc(cal)}/events`;
+  let items=[],pt;do{const r=await api('GET',cp,{query:{privateExtendedProperty:'ctApp=1',maxResults:2500,pageToken:pt,timeZone:S.settings.tz}});items.push(...(r.items||[]));pt=r.nextPageToken}while(pt);
+  const evs=new Map(items.map(e=>[e.id,e]));
+  // 1. pull: Google changes win unless the date was also changed here
+  for(const c of S.comps)for(const s of STAGES){const st=c.stages[s.k];if(!st.eventId)continue;const ev=evs.get(st.eventId);evs.delete(st.eventId);
+   const local=st.date+'|'+st.time;
+   if(!ev){if(local===st.synced){st.date='';st.time='';rep.removed++}st.eventId=null;st.synced=null;st.hash=null;touch(c);continue}
+   const g=fromEvent(ev),gk=g.date+'|'+g.time;
+   if(local===st.synced&&gk!==st.synced){Object.assign(st,g);st.synced=gk;touch(c);rep.pulled++}}
+  // 2. leftovers: deleted here → delete there; unknown → import (e.g. a fresh browser)
+  for(const ev of evs.values()){const p=ev.extendedProperties?.private||{};
+   if(S.tomb[p.ctComp]||!SK[p.ctStage]){await api('DELETE',`${cp}/${enc(ev.id)}`).catch(()=>{});rep.deleted++;continue}
+   let c=byId(p.ctComp);if(!c){c=newComp({id:p.ctComp,name:p.ctName||ev.summary.replace(/^.*?\]\s*/,''),status:'registered'});S.comps.push(c);rep.imported++}
+   const st=c.stages[p.ctStage];if(st.eventId){await api('DELETE',`${cp}/${enc(ev.id)}`).catch(()=>{});rep.deleted++;continue}
+   const g=fromEvent(ev);Object.assign(st,g,{eventId:ev.id,synced:g.date+'|'+g.time,hash:null});touch(c)}
+  // 3. push
+  for(const c of S.comps)for(const s of STAGES){const st=c.stages[s.k];
+   if(!st.date){if(st.eventId){await api('DELETE',`${cp}/${enc(st.eventId)}`).catch(e=>{if(e.status!==404&&e.status!==410)throw e});st.eventId=null;st.synced=null;st.hash=null;touch(c);rep.deleted++}continue}
+   const body=buildEvent(c,s),h=JSON.stringify(body);
+   if(st.eventId){if(st.hash===h)continue;try{await api('PATCH',`${cp}/${enc(st.eventId)}`,{body});rep.updated++}catch(e){if(e.status!==404&&e.status!==410)throw e;st.eventId=null}}
+   if(!st.eventId){const ev=await api('POST',cp,{body});st.eventId=ev.id;rep.created++}
+   st.hash=h;st.synced=st.date+'|'+st.time;touch(c)}
+  await driveSave();S.settings.lastSync=Date.now();save();renderAll();
+  const parts=[rep.created&&`${rep.created} added`,rep.updated&&`${rep.updated} updated`,rep.deleted&&`${rep.deleted} removed`,rep.pulled&&`${rep.pulled} date${rep.pulled>1?'s':''} pulled from Google`,
+   rep.removed&&`${rep.removed} date${rep.removed>1?'s':''} cleared because you deleted ${rep.removed>1?'them':'it'} in Google`,rep.imported&&`${rep.imported} competition${rep.imported>1?'s':''} restored from Google`].filter(Boolean);
+  toast('Saved to your Google account. '+(parts.length?'Calendar: '+parts.join(', ')+'.':'Calendar already up to date.'))}
+ catch(e){let saved='';if(loaded){try{await driveSave();saved=' Your data was still saved to Google Drive.'}catch{}}
+  save();renderAll();toast('Sync failed: '+e.message+saved,7000)}
+ finally{busy=false;$('#syncBtn').disabled=false;$('#syncBtn').textContent='Sync';renderSync()}}
+let autoT;function autoSync(){renderSync();if(token&&Date.now()<tokenExp-6e4){clearTimeout(autoT);autoT=setTimeout(sync,1200)}}
+
+async function checkClashes(){const tp=getToken();const b=$('[data-act=clashes]');b.disabled=true;
+ try{await tp;const cal=await ensureCalendar().catch(()=>S.settings.calendarId);
+  const l=await api('GET','/users/me/calendarList',{query:{maxResults:250}});
+  const cals=(l.items||[]).filter(c=>c.selected&&c.id!==cal&&!/#(holiday|contacts|weeknum)@/.test(c.id));
+  const tMin=new Date(),tMax=new Date(Date.now()+400*864e5),events=[];
+  for(const c of cals){let pt;do{const r=await api('GET',`/calendars/${enc(c.id)}/events`,{query:{singleEvents:'true',orderBy:'startTime',timeMin:tMin.toISOString(),timeMax:tMax.toISOString(),maxResults:2500,pageToken:pt,timeZone:S.settings.tz}}).catch(()=>({}));
+    for(const e of r.items||[]){if(!e.start||e.status==='cancelled'||e.transparency==='transparent')continue;
+     const s=e.start.date||e.start.dateTime.slice(0,10),en=e.end?.date?addDays(e.end.date,-1):(e.end?.dateTime||e.start.dateTime).slice(0,10);
+     events.push({s,e:en<s?s:en,t:(e.summary||'(busy)').slice(0,120),time:e.start.dateTime?e.start.dateTime.slice(11,16):'',cal:c.summaryOverride||c.summary})}
+    pt=r.nextPageToken}while(pt&&events.length<3000)}
+  S.ext={at:Date.now(),events:events.slice(0,3000)};save();renderClashes();
+  const n=clashList().length;toast(`Checked ${cals.length} calendar${cals.length===1?'':'s'}. ${n?n+' clash'+(n>1?'es':'')+' shown above.':'No clashes.'}`)}
+ catch(e){toast('Clash check failed: '+e.message,7000)}finally{b.disabled=false}}
+
+/* ---------- edit dialog ---------- */
+let cur=null,draftReqs=[];
+$('#eStatus').innerHTML=STATUS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');
+function openEdit(c,isNew){cur={c,isNew};$('#eTitle').textContent=isNew?'New competition':'Edit competition';
+ $('#eName').value=c.name;$('#eRound').value=c.round;$('#eSubject').value=c.subject;$('#eOrg').value=c.organizer;$('#eUrl').value=c.url;$('#eStatus').value=c.status;
+ $('#eFee').value=c.fee;$('#eVenue').value=c.venue;$('#eAward').value=c.award;$('#eScore').value=c.score;$('#eNotes').value=c.notes;
+ $('#eStages').innerHTML=STAGES.map(s=>{const st=c.stages[s.k];return `<div class="r" style="--c:${s.hex}"><span class="nm"><i></i>${s.l}${st.eventId?' <em>in calendar</em>':''}</span>
+  <input type="date" data-sd="${s.k}" value="${esc(st.date)}" aria-label="${s.l} date"><input type="time" data-st="${s.k}" value="${esc(st.time)}" aria-label="${s.l} time">
+  <label class="dn"><input type="checkbox" data-sx="${s.k}" ${st.done?'checked':''}> Done</label></div>`}).join('');
+ draftReqs=c.reqs.map(r=>({...r}));renderReqs();
+ $('#eDel').hidden=isNew;$('#eNext').hidden=isNew;$('#edit').showModal();if(isNew)$('#eName').focus()}
+function renderReqs(){$('#eReqs').innerHTML=draftReqs.map((r,i)=>`<div class="q${r.done?' done':''}"><input type="checkbox" data-rq="${i}" ${r.done?'checked':''} aria-label="Done">
+ <input type="text" data-rt="${i}" value="${esc(r.t)}" aria-label="Requirement"><button type="button" class="x" data-rx="${i}" aria-label="Remove">×</button></div>`).join('')}
+$('#eReqs').addEventListener('input',e=>{const i=e.target.dataset.rt;if(i!=null)draftReqs[i].t=e.target.value});
+$('#eReqs').addEventListener('change',e=>{const i=e.target.dataset.rq;if(i!=null){draftReqs[i].done=e.target.checked;e.target.parentElement.classList.toggle('done',e.target.checked)}});
+$('#eReqs').addEventListener('click',e=>{const i=e.target.dataset.rx;if(i!=null){draftReqs.splice(i,1);renderReqs()}});
+const addReq=()=>{const v=$('#eReqNew').value.trim();if(v){draftReqs.push({t:v,done:false});$('#eReqNew').value='';renderReqs()}};
+$('#eReqNew').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addReq()}});
+$('#editForm').addEventListener('submit',e=>{e.preventDefault();const name=$('#eName').value.trim();if(!name){$('#eName').focus();toast('Give it a name first.');return}
+ const{c,isNew}=cur;Object.assign(c,{name,round:$('#eRound').value.trim(),subject:$('#eSubject').value.trim(),organizer:$('#eOrg').value.trim(),url:$('#eUrl').value.trim(),status:$('#eStatus').value,
+  fee:$('#eFee').value.trim(),venue:$('#eVenue').value.trim(),award:$('#eAward').value.trim(),score:$('#eScore').value.trim(),notes:$('#eNotes').value,sample:false});
+ for(const s of STAGES){const st=c.stages[s.k];st.date=$(`[data-sd=${s.k}]`).value;st.time=st.date?$(`[data-st=${s.k}]`).value:'';st.done=$(`[data-sx=${s.k}]`).checked}
+ c.reqs=draftReqs.filter(r=>r.t.trim());touch(c);if(isNew)S.comps.push(c);save();$('#edit').close();renderAll();autoSync()});
+
+/* ---------- settings ---------- */
+function openSettings(){const st=S.settings;$('#sClient').value=st.clientId;$('#sCal').value=st.calName;$('#sTz').value=st.tz;$('#sMethod').value=st.method;$('#settings').showModal()}
+$('#setForm').addEventListener('submit',e=>{e.preventDefault();const st=S.settings,nc=$('#sClient').value.trim(),cn=$('#sCal').value.trim()||'Competitions',tz=$('#sTz').value.trim()||st.tz;
+ if(nc!==st.clientId){token=null;tokenClient=null}
+ if(cn!==st.calName){st.calendarId=''}
+ if(tz!==st.tz||$('#sMethod').value!==st.method)for(const c of S.comps)for(const s of STAGES)c.stages[s.k].hash=null;
+ Object.assign(st,{clientId:nc,calName:cn,tz,method:$('#sMethod').value});save();$('#settings').close();renderAll();toast('Settings saved.')});
+$('#sImport').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(!Array.isArray(j.comps))throw new Error('Not a tracker backup');
+ const keep=S.settings;normalize(j);const now=Date.now();j.comps.forEach(c=>{c.updated=now;delete j.tomb[c.id]});
+ j.settings={...j.settings,clientId:keep.clientId||j.settings.clientId,driveFileId:keep.driveFileId,calendarId:keep.calendarId||j.settings.calendarId};S=j;save();autoSync();$('#settings').close();renderAll();toast(`Imported ${S.comps.length} competitions.`)}catch(err){toast('Import failed: '+err.message)}e.target.value=''});
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+
+/* ---------- events ---------- */
+const nextRound=c=>{const n=newComp({name:c.name,subject:c.subject,organizer:c.organizer,url:c.url,parentId:c.id,status:'registered'});openEdit(n,true);$('#eRound').focus()};
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-act],[data-next],[data-open],.card,[data-tab]');if(!t)return;
+ if(t.dataset.tab){$$('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b===t));['pipeline','upcoming','resume'].forEach(k=>$('#tab-'+k).hidden=k!==t.dataset.tab);return}
+ if(t.dataset.next){e.stopPropagation();nextRound(byId(t.dataset.next));return}
+ if(t.dataset.open){openEdit(byId(t.dataset.open),false);return}
+ if(t.classList.contains('card')){openEdit(byId(t.dataset.id),false);return}
+ const a=t.dataset.act;
+ if(a==='add')openEdit(newComp(),true);
+ else if(a==='settings')openSettings();
+ else if(a==='sync')sync();
+ else if(a==='clashes')checkClashes();
+ else if(a==='addReq')addReq();
+ else if(a==='closeEdit')$('#edit').close();
+ else if(a==='closeSettings')$('#settings').close();
+ else if(a==='nextRound'){const c=cur.c;$('#edit').close();nextRound(c)}
+ else if(a==='delete'){if(t.dataset.armed){const c=cur.c;S.comps=S.comps.filter(x=>x!==c);S.tomb[c.id]=Date.now();save();$('#edit').close();renderAll();autoSync();toast(`Deleted ${c.name}.`)}
+  else{t.dataset.armed='1';t.textContent='Click again to delete';setTimeout(()=>{delete t.dataset.armed;t.textContent='Delete'},3000)}}
+ else if(a==='clearSamples'){S.comps=S.comps.filter(c=>{if(c.sample)S.tomb[c.id]=Date.now();return !c.sample});save();renderAll();autoSync()}
+ else if(a==='copyResume'){try{await navigator.clipboard.writeText(renderResume()||'');toast('Copied.')}catch{$('#rOut').select();toast('Copy blocked by the browser. The text is selected; press Ctrl/Cmd+C.')}}
+ else if(a==='dlResume'){const f=$('#rFmt').value;download(`competition-resume.${f==='csv'?'csv':f==='md'?'md':'txt'}`,renderResume()||'',f==='csv'?'text/csv':'text/plain')}
+ else if(a==='export')download(`competition-tracker-backup-${todayStr()}.json`,JSON.stringify(S,null,1),'application/json');
+ else if(a==='signout'){if(token&&window.google?.accounts?.oauth2)google.accounts.oauth2.revoke(token,()=>{});token=null;S.settings.userName='';save();renderHello();renderSync();toast('Disconnected from Google for this session.')}});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('card')){e.preventDefault();openEdit(byId(e.target.dataset.id),false)}});
+$('#upList').addEventListener('change',e=>{const v=e.target.dataset.done;if(!v)return;const[id,k]=v.split('|');const c=byId(id);c.stages[k].done=e.target.checked;touch(c);save();renderAll();autoSync()});
+// drag & drop between pipeline columns
+let dragId=null;
+$('#board').addEventListener('dragstart',e=>{const c=e.target.closest('.card');if(c){dragId=c.dataset.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId)}});
+$('#board').addEventListener('dragover',e=>{const col=e.target.closest('.col');if(col&&dragId){e.preventDefault();$$('.col.over').forEach(x=>x!==col&&x.classList.remove('over'));col.classList.add('over')}});
+$('#board').addEventListener('dragleave',e=>{const col=e.target.closest('.col');if(col&&!col.contains(e.relatedTarget))col.classList.remove('over')});
+$('#board').addEventListener('drop',e=>{const col=e.target.closest('.col');if(!col||!dragId)return;e.preventDefault();const c=byId(dragId);dragId=null;
+ if(c&&c.status!==col.dataset.status){c.status=col.dataset.status;touch(c);save();renderAll();autoSync();
+  if(c.status==='qualified')toast(`${c.name}: qualified. Hit “+ Add next round” on the card when you know the dates.`);
+  else if(c.status==='finished'&&!c.award)toast('Finished. Open it and add the award so it shows up in the resume export.')}
+ else $$('.col.over').forEach(x=>x.classList.remove('over'))});
+$('#board').addEventListener('dragend',()=>{dragId=null;$$('.col.over').forEach(x=>x.classList.remove('over'))});
+
+renderAll();
+if(location.protocol==='file:'&&S.settings.clientId)toast('Heads up: Google sign-in will not work from a file:// page. Serve it on localhost (see Settings).',8000);
+}
+</script>
+</body>
+</html>
